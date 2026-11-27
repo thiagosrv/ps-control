@@ -124,6 +124,9 @@ export function VisitsPage() {
   const [authorizedByInput, setAuthorizedByInput] = useState('')
   const [confirmingUnauthorized, setConfirmingUnauthorized] = useState(false)
   const [endTarget, setEndTarget] = useState<Visit | null>(null)
+  // Enquanto a saída é gravada o diálogo fica travado: toques repetidos
+  // enviavam a mesma foto várias vezes.
+  const [savingExit, setSavingExit] = useState(false)
   const [printVisit, setPrintVisit] = useState<Visit | null>(null)
   const [entryPhoto, setEntryPhoto] = useState<File | null>(null)
   const [entryPhotoPreview, setEntryPhotoPreview] = useState<string | null>(null)
@@ -324,8 +327,15 @@ export function VisitsPage() {
     setSubmitting(false)
   }
 
+  function closeExitDialog() {
+    if (savingExit) return
+    setEndTarget(null)
+    clearExitPhoto()
+  }
+
   async function handleEndVisit() {
-    if (!endTarget) return
+    if (!endTarget || savingExit) return
+    setSavingExit(true)
     const error = await endVisit(endTarget.id)
     if (error) {
       toast.error('Erro ao encerrar')
@@ -340,6 +350,7 @@ export function VisitsPage() {
     }
     clearExitPhoto()
     setEndTarget(null)
+    setSavingExit(false)
   }
 
   function handlePrint(visit: Visit) {
@@ -876,7 +887,7 @@ export function VisitsPage() {
         <>
           <div
             className="fixed inset-0 z-40 bg-black/50"
-            onClick={() => { setEndTarget(null); clearExitPhoto() }}
+            onClick={closeExitDialog}
           />
           <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 bg-white rounded-2xl shadow-2xl w-[calc(100vw-2rem)] max-w-sm p-6">
             <h3 className="text-base font-bold mb-1" style={{ color: NAVY }}>Registrar saída</h3>
@@ -897,7 +908,7 @@ export function VisitsPage() {
                 <div className="flex items-center gap-3">
                   <div className="relative">
                     <img src={exitPhotoPreview} alt="Preview saída" className="h-16 w-16 object-cover rounded-xl border-2 shadow-sm" style={{ borderColor: GOLD }} />
-                    <button type="button" onClick={clearExitPhoto} className="absolute -top-2 -right-2 h-6 w-6 rounded-full bg-red-500 text-white flex items-center justify-center shadow">
+                    <button type="button" onClick={clearExitPhoto} disabled={savingExit} className="absolute -top-2 -right-2 h-6 w-6 rounded-full bg-red-500 text-white flex items-center justify-center shadow">
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -931,16 +942,18 @@ export function VisitsPage() {
               <Button
                 variant="outline"
                 className="flex-1"
-                onClick={() => { setEndTarget(null); clearExitPhoto() }}
+                disabled={savingExit}
+                onClick={closeExitDialog}
               >
                 Cancelar
               </Button>
               <Button
                 className="flex-1 font-bold"
                 style={{ backgroundColor: 'oklch(0.5 0.18 25)' }}
+                disabled={savingExit}
                 onClick={handleEndVisit}
               >
-                Confirmar saída
+                {savingExit ? 'Salvando…' : 'Confirmar saída'}
               </Button>
             </div>
           </div>
@@ -950,7 +963,7 @@ export function VisitsPage() {
       {/* Pop-up: Entrada Autorizada (credenciado) */}
       {authorizedTarget && (
         <>
-          <div className="fixed inset-0 z-40 bg-black/50" onClick={() => setAuthorizedTarget(null)} />
+          <div className="fixed inset-0 z-40 bg-black/50" onClick={() => { if (!confirmingAuthorized) setAuthorizedTarget(null) }} />
           <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 bg-white rounded-2xl shadow-2xl w-[calc(100vw-2rem)] max-w-sm p-6 text-center">
             <div className="mx-auto mb-3 h-14 w-14 rounded-full flex items-center justify-center" style={{ backgroundColor: 'oklch(0.93 0.08 140)' }}>
               <CheckCircle2 className="h-8 w-8" style={{ color: 'oklch(0.5 0.15 140)' }} />
@@ -977,7 +990,7 @@ export function VisitsPage() {
       {/* Pop-up: Entrada Não Autorizada */}
       {unauthorizedTarget && (
         <>
-          <div className="fixed inset-0 z-40 bg-black/60" onClick={closeUnauthorized} />
+          <div className="fixed inset-0 z-40 bg-black/60" onClick={() => { if (!confirmingUnauthorized) closeUnauthorized() }} />
           <div
             className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 rounded-3xl shadow-2xl w-[calc(100vw-2rem)] max-w-sm p-6"
             style={{
@@ -1034,6 +1047,7 @@ export function VisitsPage() {
                 variant="outline"
                 className="flex-1 font-semibold bg-transparent hover:bg-white/10 hover:text-white"
                 style={{ borderColor: 'oklch(1 0 0 / 0.4)', color: 'white' }}
+                disabled={confirmingUnauthorized}
                 onClick={closeUnauthorized}
               >
                 Cancelar

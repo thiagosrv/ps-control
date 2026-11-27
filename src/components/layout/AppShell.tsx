@@ -6,6 +6,7 @@ import { Header } from './Header'
 import { BottomNav } from './BottomNav'
 import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal'
 import { useAuth } from '@/hooks/useAuth'
+import { useEvidenciasCleanup } from '@/hooks/useEvidenciasCleanup'
 
 const NAVY = 'oklch(0.188 0.075 262)'
 const GOLD = 'oklch(0.838 0.176 86.4)'
@@ -14,6 +15,7 @@ export function AppShell() {
   const { profile, signOut, refetchProfile } = useAuth()
   const navigate = useNavigate()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  useEvidenciasCleanup(!!profile)
 
   async function handleSignOut() {
     await signOut()

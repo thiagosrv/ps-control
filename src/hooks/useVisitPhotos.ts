@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
+import { compressImage } from '@/lib/image'
 import type { VisitPhoto } from '@/types/app.types'
 
 export function useVisitPhotos() {
@@ -8,12 +9,13 @@ export function useVisitPhotos() {
     file: File,
     tipo: 'entrada' | 'saida',
   ): Promise<{ url: string | null; error: Error | null }> => {
-    const ext = file.name.split('.').pop()?.toLowerCase() ?? 'jpg'
+    const photo = await compressImage(file)
+    const ext = photo.name.split('.').pop()?.toLowerCase() ?? 'jpg'
     const path = `${visitId}/${Date.now()}-${tipo}.${ext}`
 
     const { error: uploadError } = await supabase.storage
       .from('visit-photos')
-      .upload(path, file, { upsert: true })
+      .upload(path, photo, { upsert: true })
 
     if (uploadError) return { url: null, error: uploadError as Error }
 

@@ -3,6 +3,7 @@ import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { Camera, X, Filter, Download } from 'lucide-react'
 import { useVisitPhotos } from '@/hooks/useVisitPhotos'
+import { DIAS_RETENCAO } from '@/hooks/useEvidenciasCleanup'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -41,7 +42,7 @@ export function EvidenciasPage() {
     <div className="space-y-5">
       <PageHeader
         title="Evidências Fotografadas"
-        description={`${photos.length} foto${photos.length !== 1 ? 's' : ''} registrada${photos.length !== 1 ? 's' : ''}`}
+        description={`${photos.length} foto${photos.length !== 1 ? 's' : ''} registrada${photos.length !== 1 ? 's' : ''} · mantidas por ${DIAS_RETENCAO} dias`}
       />
 
       {/* Filtros */}
