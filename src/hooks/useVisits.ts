@@ -78,15 +78,16 @@ export function useVisits() {
     return { error: error as Error | null, visitId: (visitData as { id: string } | null)?.id }
   }
 
-  async function checkIn(visitorId: string, visitorType: import('@/types/database.types').VisitorType, authorizedBy?: string): Promise<{ error: Error | null }> {
-    const { error } = await supabase.from('visits').insert({
+  // Devolve o visitId para a foto de entrada poder ser anexada ao registro.
+  async function checkIn(visitorId: string, visitorType: import('@/types/database.types').VisitorType, authorizedBy?: string): Promise<{ error: Error | null; visitId?: string }> {
+    const { error, data } = await supabase.from('visits').insert({
       visitor_id: visitorId,
       visitor_type: visitorType,
       status: 'active',
       authorized_by: authorizedBy || null,
-    })
+    }).select('id').single()
     if (!error) await fetchActive()
-    return { error: error as Error | null }
+    return { error: error as Error | null, visitId: (data as { id: string } | null)?.id }
   }
 
   async function endVisit(id: string) {

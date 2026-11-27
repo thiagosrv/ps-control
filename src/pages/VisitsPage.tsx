@@ -117,6 +117,8 @@ export function VisitsPage() {
   const [blacklistAlert, setBlacklistAlert] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [authorizedTarget, setAuthorizedTarget] = useState<AuthorizedTarget | null>(null)
+  // Credenciado escolhido na busca, aguardando "Continuar" (etapa da foto opcional).
+  const [pendingCredenciado, setPendingCredenciado] = useState<Visitor | null>(null)
   const [confirmingAuthorized, setConfirmingAuthorized] = useState(false)
   const [unauthorizedTarget, setUnauthorizedTarget] = useState<UnauthorizedTarget | null>(null)
   const [authorizedByInput, setAuthorizedByInput] = useState('')
@@ -170,10 +172,35 @@ export function VisitsPage() {
     setBlacklistAlert('')
     setShowQuickDropdown(false)
     setQuickQuery('')
+    // Foto tirada para a pessoa anterior nunca pode ir para a próxima.
+    clearEntryPhoto()
     if (visitor.blacklisted) {
+      setPendingCredenciado(null)
       setBlacklistAlert(`BLOQUEADO: ${visitor.blacklist_reason ?? 'sem motivo informado'}`)
       return
     }
+    setPendingCredenciado(visitor)
+  }
+
+  function cancelCredenciado() {
+    setPendingCredenciado(null)
+    clearEntryPhoto()
+  }
+
+  // Grava a foto de entrada (se houver) e avisa o resultado do registro.
+  async function saveEntryPhoto(visitId: string | undefined) {
+    if (!entryPhoto || !visitId) {
+      toast.success('Entrada registrada!')
+      return
+    }
+    const { error } = await uploadPhoto(visitId, entryPhoto, 'entrada')
+    if (error) toast.error('Entrada registrada, mas erro ao salvar foto.')
+    else toast.success('Entrada registrada com foto!')
+  }
+
+  function continueCredenciado() {
+    const visitor = pendingCredenciado
+    if (!visitor) return
     if (visitor.status === 'autorizado') {
       setAuthorizedTarget({ visitor })
       return
@@ -182,9 +209,10 @@ export function VisitsPage() {
       name: visitor.full_name,
       company: visitor.company ?? undefined,
       confirm: async (authorizedBy) => {
-        const { error } = await checkIn(visitor.id, 'unregistered', authorizedBy)
+        const { error, visitId } = await checkIn(visitor.id, 'unregistered', authorizedBy)
         if (error) { toast.error('Erro ao registrar: ' + translateError(error)); return false }
-        toast.success('Entrada registrada!')
+        await saveEntryPhoto(visitId)
+        cancelCredenciado()
         return true
       },
     })
@@ -193,9 +221,13 @@ export function VisitsPage() {
   async function confirmAuthorizedEntry() {
     if (!authorizedTarget) return
     setConfirmingAuthorized(true)
-    const { error } = await checkIn(authorizedTarget.visitor.id, 'employee')
-    if (error) toast.error('Erro ao registrar: ' + translateError(error))
-    else toast.success('Entrada registrada!')
+    const { error, visitId } = await checkIn(authorizedTarget.visitor.id, 'employee')
+    if (error) {
+      toast.error('Erro ao registrar: ' + translateError(error))
+    } else {
+      await saveEntryPhoto(visitId)
+      cancelCredenciado()
+    }
     setConfirmingAuthorized(false)
     setAuthorizedTarget(null)
   }
@@ -229,6 +261,7 @@ export function VisitsPage() {
     setShowQuickDropdown(false)
     setBlacklistAlert('')
     setAuthorizedTarget(null)
+    cancelCredenciado()
     closeUnauthorized()
   }
 
@@ -283,13 +316,7 @@ export function VisitsPage() {
       confirm: async (authorizedBy) => {
         const { error, visitId } = await createVisit({ ...values, visitor_name: visitorName }, existingVisitorId, 'other', authorizedBy)
         if (error) { toast.error('Erro ao registrar: ' + translateError(error)); return false }
-        if (entryPhoto && visitId) {
-          const { error: photoErr } = await uploadPhoto(visitId, entryPhoto, 'entrada')
-          if (photoErr) toast.error('Entrada registrada, mas erro ao salvar foto.')
-          else toast.success('Entrada registrada com foto!')
-        } else {
-          toast.success('Entrada registrada!')
-        }
+        await saveEntryPhoto(visitId)
         resetForm()
         return true
       },
@@ -454,7 +481,60 @@ export function VisitsPage() {
           </div>
         )}
 
-        {visitType === 'credenciado' && !blacklistAlert && !authorizedTarget && !unauthorizedTarget && (
+        {/* ── CREDENCIADO ESCOLHIDO: foto opcional antes de continuar ── */}
+        {visitType === 'credenciado' && pendingCredenciado && (
+          <div className="mt-3 rounded-xl border-2 p-4 space-y-3" style={{ borderColor: 'oklch(0.85 0.01 264)' }}>
+            <div className="flex items-center gap-3">
+              <UserCheck className="h-5 w-5 shrink-0" style={{ color: GOLD }} />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-slate-800 truncate">{pendingCredenciado.full_name}</p>
+                <p className="text-xs text-slate-500 truncate">
+                  {[pendingCredenciado.funcao, pendingCredenciado.company].filter(Boolean).join(' · ') || 'Selecionado'}
+                </p>
+              </div>
+            </div>
+
+            <input ref={entryCameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleEntryPhotoChange} />
+
+            {entryPhotoPreview ? (
+              <div className="flex items-center gap-3">
+                <div className="relative">
+                  <img src={entryPhotoPreview} alt="Foto de entrada" className="h-20 w-20 object-cover rounded-xl border-2 shadow-sm" style={{ borderColor: GOLD }} />
+                  <button type="button" onClick={clearEntryPhoto} aria-label="Remover foto" className="absolute -top-2 -right-2 h-6 w-6 rounded-full bg-red-500 text-white flex items-center justify-center shadow">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="text-xs text-slate-500">Foto selecionada</p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => entryCameraRef.current?.click()}
+                className="flex w-full items-center justify-center gap-2 h-12 rounded-xl border-2 text-sm font-semibold transition-all active:scale-95"
+                style={{ borderColor: GOLD, backgroundColor: 'oklch(0.97 0.04 86)', color: NAVY }}
+              >
+                <Camera className="h-4 w-4" />
+                Registrar Foto de Entrada <span className="font-normal">(opcional)</span>
+              </button>
+            )}
+
+            <div className="flex gap-3">
+              <Button type="button" variant="outline" className="flex-1 h-12" onClick={cancelCredenciado}>
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                className="flex-1 h-12 font-bold"
+                style={{ backgroundColor: NAVY, color: 'white' }}
+                onClick={continueCredenciado}
+              >
+                Continuar
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {visitType === 'credenciado' && !blacklistAlert && !pendingCredenciado && !authorizedTarget && !unauthorizedTarget && (
           <div className="mt-3 rounded-lg px-4 py-3 text-center text-sm text-slate-400 border-2 border-dashed" style={{ borderColor: 'oklch(0.85 0.01 264)' }}>
             Busque o nome ou documento acima para registrar a entrada.
             {quickQuery.trim().length >= 2 && quickResults.length === 0 && (
