@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { clearDraft } from '@/lib/entryDraft'
 import type { Profile } from '@/types/app.types'
 
 export function useAuth() {
@@ -53,6 +54,7 @@ export function useAuth() {
   }
 
   async function signOut() {
+    clearDraft() // o próximo porteiro não herda uma entrada pela metade
     await supabase.auth.signOut()
   }
 

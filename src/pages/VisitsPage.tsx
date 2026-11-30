@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
 import { translateError } from '@/lib/errors'
@@ -11,6 +11,9 @@ import {
 } from 'lucide-react'
 import { useVisits, useVisitorSearch } from '@/hooks/useVisits'
 import { useVisitPhotos } from '@/hooks/useVisitPhotos'
+import { usePhotoPicker } from '@/hooks/usePhotoPicker'
+import { useEntryDraft } from '@/hooks/useEntryDraft'
+import { clearDraft, type EntryDraft } from '@/lib/entryDraft'
 import { useEmpreiteiras } from '@/hooks/useEmpreiteiras'
 import { visitFormSchema, type VisitFormValues } from '@/lib/validators'
 import { normalizeText, toTitleCase, splitFullName } from '@/lib/utils'
@@ -128,10 +131,14 @@ export function VisitsPage() {
   // enviavam a mesma foto várias vezes.
   const [savingExit, setSavingExit] = useState(false)
   const [printVisit, setPrintVisit] = useState<Visit | null>(null)
-  const [entryPhoto, setEntryPhoto] = useState<File | null>(null)
-  const [entryPhotoPreview, setEntryPhotoPreview] = useState<string | null>(null)
-  const [exitPhoto, setExitPhoto] = useState<File | null>(null)
-  const [exitPhotoPreview, setExitPhotoPreview] = useState<string | null>(null)
+  const {
+    photo: entryPhoto, preview: entryPhotoPreview, preparing: preparingEntryPhoto,
+    onChange: handleEntryPhotoChange, clear: clearEntryPhoto,
+  } = usePhotoPicker()
+  const {
+    photo: exitPhoto, preview: exitPhotoPreview, preparing: preparingExitPhoto,
+    onChange: handleExitPhotoChange, clear: clearExitPhoto,
+  } = usePhotoPicker()
   const entryCameraRef = useRef<HTMLInputElement>(null)
   const entryGalleryRef = useRef<HTMLInputElement>(null)
   const exitCameraRef = useRef<HTMLInputElement>(null)
@@ -142,6 +149,51 @@ export function VisitsPage() {
   const form = useForm<VisitFormValues>({
     resolver: zodResolver(visitFormSchema),
     defaultValues: EMPTY_FORM,
+  })
+
+  // ── Entrada em andamento (sobrevive ao app ser encerrado) ─────
+  const formValues = useWatch({ control: form.control })
+  let draft: EntryDraft | null = null
+  if (visitType === 'credenciado') {
+    if (pendingCredenciado) draft = { tipo: 'credenciado', visitorId: pendingCredenciado.id }
+  } else if (Object.values(formValues).some(Boolean)) {
+    draft = { tipo: 'visitor', visitorId: selectedVisitor?.id, values: { ...EMPTY_FORM, ...formValues } }
+  }
+
+  useEntryDraft(draft, (result) => {
+    if (result.estado === 'ja_dentro') {
+      toast.warning(`${result.nome} já consta em "No local agora". Confira o horário antes de registrar de novo.`, { duration: 15000 })
+      return
+    }
+    if (result.estado !== 'recuperar') return
+
+    const { draft: saved, visitor } = result
+    setVisitType(saved.tipo)
+    if (visitor?.blacklisted) {
+      setBlacklistAlert(`BLOQUEADO: ${visitor.blacklist_reason ?? 'sem motivo informado'}`)
+      clearDraft()
+      return
+    }
+    if (saved.tipo === 'credenciado') {
+      setPendingCredenciado(visitor)
+    } else {
+      form.reset(saved.values, { keepDefaultValues: true })
+      setSelectedVisitor(visitor)
+    }
+    toast.info('Entrada em andamento recuperada. Se já tinha tirado a foto, tire de novo.', {
+      duration: 10000,
+      action: {
+        label: 'Descartar',
+        onClick: () => {
+          clearDraft()
+          form.reset(EMPTY_FORM)
+          setSelectedVisitor(null)
+          setPendingCredenciado(null)
+          setAuthorizedTarget(null)
+          clearEntryPhoto()
+        },
+      },
+    })
   })
 
   // ── Busca rápida ──────────────────────────────────────────────
@@ -214,6 +266,7 @@ export function VisitsPage() {
       confirm: async (authorizedBy) => {
         const { error, visitId } = await checkIn(visitor.id, 'unregistered', authorizedBy)
         if (error) { toast.error('Erro ao registrar: ' + translateError(error)); return false }
+        clearDraft() // a entrada já existe: não recuperar se o app fechar no envio da foto
         await saveEntryPhoto(visitId)
         cancelCredenciado()
         return true
@@ -228,6 +281,7 @@ export function VisitsPage() {
     if (error) {
       toast.error('Erro ao registrar: ' + translateError(error))
     } else {
+      clearDraft()
       await saveEntryPhoto(visitId)
       cancelCredenciado()
     }
@@ -268,47 +322,16 @@ export function VisitsPage() {
     closeUnauthorized()
   }
 
-  function handleEntryPhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setEntryPhoto(file)
-    setEntryPhotoPreview(URL.createObjectURL(file))
-  }
-
-  function clearEntryPhoto() {
-    setEntryPhoto(null)
-    setEntryPhotoPreview(null)
-    if (entryCameraRef.current) entryCameraRef.current.value = ''
-    if (entryGalleryRef.current) entryGalleryRef.current.value = ''
-  }
-
-  function handleExitPhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setExitPhoto(file)
-    setExitPhotoPreview(URL.createObjectURL(file))
-  }
-
-  function clearExitPhoto() {
-    setExitPhoto(null)
-    setExitPhotoPreview(null)
-    if (exitCameraRef.current) exitCameraRef.current.value = ''
-    if (exitGalleryRef.current) exitGalleryRef.current.value = ''
-  }
-
   const resetForm = useCallback(() => {
     form.reset(EMPTY_FORM)
     setSelectedVisitor(null)
     setQuickQuery('')
-    setEntryPhoto(null)
-    setEntryPhotoPreview(null)
-    if (entryCameraRef.current) entryCameraRef.current.value = ''
-    if (entryGalleryRef.current) entryGalleryRef.current.value = ''
-  }, [form])
+    clearEntryPhoto()
+  }, [form, clearEntryPhoto])
 
   // ── Submit ────────────────────────────────────────────────────
   async function onSubmit(values: VisitFormValues) {
-    if (blacklistAlert) return
+    if (blacklistAlert || preparingEntryPhoto) return
     setSubmitting(true)
 
     const existingVisitorId = selectedVisitor?.id
@@ -319,6 +342,7 @@ export function VisitsPage() {
       confirm: async (authorizedBy) => {
         const { error, visitId } = await createVisit({ ...values, visitor_name: visitorName }, existingVisitorId, 'other', authorizedBy)
         if (error) { toast.error('Erro ao registrar: ' + translateError(error)); return false }
+        clearDraft()
         await saveEntryPhoto(visitId)
         resetForm()
         return true
@@ -517,6 +541,8 @@ export function VisitsPage() {
                 </div>
                 <p className="text-xs text-slate-500">Foto selecionada</p>
               </div>
+            ) : preparingEntryPhoto ? (
+              <p className="h-12 flex items-center justify-center text-sm text-slate-500">Preparando foto…</p>
             ) : (
               <button
                 type="button"
@@ -537,6 +563,7 @@ export function VisitsPage() {
                 type="button"
                 className="flex-1 h-12 font-bold"
                 style={{ backgroundColor: NAVY, color: 'white' }}
+                disabled={preparingEntryPhoto}
                 onClick={continueCredenciado}
               >
                 Continuar
@@ -663,6 +690,8 @@ export function VisitsPage() {
                     </div>
                     <p className="text-xs text-slate-500">Foto selecionada</p>
                   </div>
+                ) : preparingEntryPhoto ? (
+                  <p className="h-12 flex items-center justify-center text-sm text-slate-500">Preparando foto…</p>
                 ) : (
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -692,7 +721,7 @@ export function VisitsPage() {
                   type="submit"
                   size="lg"
                   className="w-full md:w-auto h-14 md:h-12 md:px-10 text-base font-bold shadow-md rounded-xl"
-                  disabled={submitting || !!blacklistAlert}
+                  disabled={submitting || preparingEntryPhoto || !!blacklistAlert}
                   style={{ backgroundColor: NAVY, color: 'white' }}
                 >
                   {submitting ? 'Verificando…' : 'Continuar'}
@@ -914,6 +943,8 @@ export function VisitsPage() {
                   </div>
                   <p className="text-xs text-slate-500">Foto selecionada</p>
                 </div>
+              ) : preparingExitPhoto ? (
+                <p className="h-11 flex items-center justify-center text-sm text-slate-500">Preparando foto…</p>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -950,7 +981,7 @@ export function VisitsPage() {
               <Button
                 className="flex-1 font-bold"
                 style={{ backgroundColor: 'oklch(0.5 0.18 25)' }}
-                disabled={savingExit}
+                disabled={savingExit || preparingExitPhoto}
                 onClick={handleEndVisit}
               >
                 {savingExit ? 'Salvando…' : 'Confirmar saída'}

@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Outlet, useNavigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { Toaster } from '@/components/ui/sonner'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
@@ -7,6 +7,7 @@ import { BottomNav } from './BottomNav'
 import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal'
 import { useAuth } from '@/hooks/useAuth'
 import { useEvidenciasCleanup } from '@/hooks/useEvidenciasCleanup'
+import { loadDraft } from '@/lib/entryDraft'
 
 const NAVY = 'oklch(0.188 0.075 262)'
 const GOLD = 'oklch(0.838 0.176 86.4)'
@@ -16,6 +17,15 @@ export function AppShell() {
   const navigate = useNavigate()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   useEvidenciasCleanup(!!profile)
+
+  // App reaberto pelo ícone cai no início; com entrada pela metade, volta para ela.
+  const { pathname } = useLocation()
+  const [retomar] = useState(() => pathname === '/' && loadDraft() !== null)
+  useEffect(() => {
+    if (retomar) navigate('/visits', { replace: true })
+    // `navigate` muda a cada rota; só interessa a abertura do app.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retomar])
 
   async function handleSignOut() {
     await signOut()

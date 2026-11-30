@@ -1,15 +1,14 @@
 import { useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
-import { compressImage } from '@/lib/image'
 import type { VisitPhoto } from '@/types/app.types'
 
 export function useVisitPhotos() {
+  // `photo` já chega reduzida (ver usePhotoPicker).
   const uploadPhoto = useCallback(async (
     visitId: string,
-    file: File,
+    photo: File,
     tipo: 'entrada' | 'saida',
   ): Promise<{ url: string | null; error: Error | null }> => {
-    const photo = await compressImage(file)
     const ext = photo.name.split('.').pop()?.toLowerCase() ?? 'jpg'
     const path = `${visitId}/${Date.now()}-${tipo}.${ext}`
 
