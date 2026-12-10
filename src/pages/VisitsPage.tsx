@@ -367,6 +367,7 @@ export function VisitsPage() {
     if (error) {
       toast.error('Erro ao encerrar')
     } else {
+      lote.setBusca('')
       if (exitPhoto) {
         const { error: photoErr } = await uploadPhoto(endTarget.id, exitPhoto, 'saida')
         if (photoErr) toast.error('Saída registrada, mas erro ao salvar foto.')
@@ -388,6 +389,7 @@ export function VisitsPage() {
       return false
     }
     lote.limpar()
+    lote.setBusca('')
     const jaTinhamSaido = ids.length - total
     if (total === 0) {
       toast.info('A saída dessas pessoas já tinha sido registrada.')
@@ -771,6 +773,32 @@ export function VisitsPage() {
           )}
         </div>
 
+        {/* ── Busca por nome para dar saída ── */}
+        {activeVisits.length > 0 && (
+          <div className="relative mb-2">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
+            <input
+              type="text"
+              aria-label="Buscar nome para dar saída"
+              placeholder="Buscar nome para dar saída…"
+              value={lote.busca}
+              onChange={(e) => lote.setBusca(e.target.value)}
+              className="w-full h-12 pl-11 pr-12 rounded-xl border-2 bg-white text-base outline-none transition-colors"
+              style={{ borderColor: lote.busca ? GOLD : 'oklch(0.85 0.008 264)', fontFamily: 'inherit' }}
+            />
+            {lote.busca && (
+              <button
+                type="button"
+                aria-label="Limpar busca"
+                onClick={() => lote.setBusca('')}
+                className="absolute right-0 top-0 flex h-12 w-12 items-center justify-center text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            )}
+          </div>
+        )}
+
         {/* ── Baixa em lote: filtro por empresa e selecionar todos ── */}
         {activeVisits.length > 0 && (
           <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -799,6 +827,12 @@ export function VisitsPage() {
               </span>
             </label>
           </div>
+        )}
+
+        {lote.buscando && activeVisits.length > 0 && lote.visiveis.length === 0 && (
+          <p role="status" className="mb-3 rounded-xl border bg-white p-4 text-center text-sm text-slate-500">
+            Nenhum nome encontrado{lote.filtro ? ' nesta empresa. Escolha "Todas as empresas" para procurar em tudo.' : ' no local.'}
+          </p>
         )}
 
         {/* ── MOBILE: cards ── */}
