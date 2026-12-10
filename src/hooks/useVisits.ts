@@ -99,6 +99,19 @@ export function useVisits() {
     return error
   }
 
+  // Baixa em lote: um único UPDATE (grava todos ou nenhum). O filtro por
+  // status impede sobrescrever o horário de quem já saiu por outro aparelho.
+  async function endVisits(ids: string[]) {
+    const { data, error } = await supabase
+      .from('visits')
+      .update({ status: 'completed', checked_out_at: new Date().toISOString() })
+      .in('id', ids)
+      .eq('status', 'active')
+      .select('id')
+    if (!error) await fetchActive()
+    return { error, total: data?.length ?? 0 }
+  }
+
   async function fetchForReport(filters: {
     name?: string
     cpf?: string
@@ -171,7 +184,7 @@ export function useVisits() {
     return { data: results, error: null }
   }
 
-  return { activeVisits, loading, createVisit, checkIn, endVisit, fetchForReport, refetch: fetchActive }
+  return { activeVisits, loading, createVisit, checkIn, endVisit, endVisits, fetchForReport, refetch: fetchActive }
 }
 
 export function useVisitorSearch() {

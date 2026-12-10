@@ -15,9 +15,11 @@ import { usePhotoPicker } from '@/hooks/usePhotoPicker'
 import { useEntryDraft } from '@/hooks/useEntryDraft'
 import { clearDraft, type EntryDraft } from '@/lib/entryDraft'
 import { useEmpreiteiras } from '@/hooks/useEmpreiteiras'
+import { useBatchSelection } from '@/hooks/useBatchSelection'
 import { visitFormSchema, type VisitFormValues } from '@/lib/validators'
 import { normalizeText, toTitleCase, splitFullName } from '@/lib/utils'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { BatchExit } from '@/components/visits/BatchExit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
@@ -107,7 +109,8 @@ type UnauthorizedTarget = { name: string; company?: string; confirm: (authorized
 type AuthorizedTarget = { visitor: Visitor }
 
 export function VisitsPage() {
-  const { activeVisits, loading: visitsLoading, createVisit, checkIn, endVisit } = useVisits()
+  const { activeVisits, loading: visitsLoading, createVisit, checkIn, endVisit, endVisits } = useVisits()
+  const lote = useBatchSelection(activeVisits)
   const { uploadPhoto } = useVisitPhotos()
   const { searchVisitors } = useVisitorSearch()
   const { empreiteiras } = useEmpreiteiras()
@@ -375,6 +378,28 @@ export function VisitsPage() {
     clearExitPhoto()
     setEndTarget(null)
     setSavingExit(false)
+  }
+
+  async function handleBatchExit() {
+    const ids = lote.selecionados.map((v) => v.id)
+    const { error, total } = await endVisits(ids)
+    if (error) {
+      toast.error('Erro ao dar baixa. A seleção foi mantida, tente de novo.')
+      return false
+    }
+    lote.limpar()
+    const jaTinhamSaido = ids.length - total
+    if (total === 0) {
+      toast.info('A saída dessas pessoas já tinha sido registrada.')
+    } else {
+      toast.success(
+        `Saída registrada para ${total} ${total === 1 ? 'pessoa' : 'pessoas'}`,
+        jaTinhamSaido > 0
+          ? { description: jaTinhamSaido === 1 ? '1 pessoa já tinha saído.' : `${jaTinhamSaido} pessoas já tinham saído.` }
+          : undefined,
+      )
+    }
+    return true
   }
 
   function handlePrint(visit: Visit) {
@@ -746,6 +771,36 @@ export function VisitsPage() {
           )}
         </div>
 
+        {/* ── Baixa em lote: filtro por empresa e selecionar todos ── */}
+        {activeVisits.length > 0 && (
+          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <select
+              aria-label="Filtrar por empresa"
+              value={lote.filtro}
+              onChange={(e) => lote.mudarFiltro(e.target.value)}
+              className="h-12 w-full rounded-xl border-2 bg-white px-3 text-base font-semibold sm:w-80"
+              style={{ borderColor: lote.filtro ? GOLD : 'oklch(0.85 0.008 264)', color: NAVY }}
+            >
+              <option value="">Todas as empresas ({activeVisits.length})</option>
+              {lote.empresas.map((e) => (
+                <option key={e.chave} value={e.chave}>{e.nome} ({e.total})</option>
+              ))}
+            </select>
+            <label className="flex h-12 cursor-pointer items-center gap-3 rounded-xl border-2 bg-white px-4 md:hidden">
+              <input
+                type="checkbox"
+                className="h-6 w-6 shrink-0"
+                style={{ accentColor: NAVY }}
+                checked={lote.todosMarcados}
+                onChange={lote.alternarTodos}
+              />
+              <span className="text-sm font-bold" style={{ color: NAVY }}>
+                Selecionar todos ({lote.visiveis.length})
+              </span>
+            </label>
+          </div>
+        )}
+
         {/* ── MOBILE: cards ── */}
         <div className="md:hidden space-y-3">
           {visitsLoading ? (
@@ -756,10 +811,11 @@ export function VisitsPage() {
               <p className="text-sm">Nenhuma pessoa no local</p>
             </div>
           ) : (
-            activeVisits.map((visit) => {
+            lote.visiveis.map((visit) => {
               type VisitorWithEmp = Visitor & { empreiteira?: { razao_social: string } }
               const emp = (visit.visitor as VisitorWithEmp)?.empreiteira?.razao_social
               const empresa = emp ?? visit.visitor?.company
+              const marcado = lote.marcados.has(visit.id)
               const isTrabalhador = !!visit.visitor?.funcao || !!emp
               const borderColor = isTrabalhador ? NAVY : 'oklch(0.7 0.12 200)'
               const initials = visit.visitor?.full_name
@@ -775,7 +831,16 @@ export function VisitsPage() {
                   className="bg-white rounded-xl border shadow-sm overflow-hidden"
                   style={{ borderLeftWidth: 4, borderLeftColor: borderColor }}
                 >
-                  <div className="flex items-start gap-3 p-4">
+                  <label className={`flex cursor-pointer items-start gap-3 p-4 ${marcado ? 'bg-yellow-50' : ''}`}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Selecionar ${visit.visitor?.full_name}`}
+                      className="mt-2 h-6 w-6 shrink-0"
+                      style={{ accentColor: NAVY }}
+                      checked={marcado}
+                      onChange={() => lote.alternar(visit.id)}
+                    />
+
                     {/* Avatar */}
                     <div
                       className="h-10 w-10 rounded-full shrink-0 flex items-center justify-center text-sm font-bold text-white"
@@ -816,7 +881,7 @@ export function VisitsPage() {
                         )}
                       </div>
                     </div>
-                  </div>
+                  </label>
 
                   {/* Actions */}
                   <div className="flex border-t">
@@ -851,6 +916,18 @@ export function VisitsPage() {
             <Table>
               <TableHeader>
                 <TableRow style={{ backgroundColor: NAVY }}>
+                  <TableHead className="w-12">
+                    <label className="flex h-10 w-10 cursor-pointer items-center justify-center">
+                      <input
+                        type="checkbox"
+                        aria-label="Selecionar todos"
+                        title="Selecionar todos"
+                        className="h-5 w-5"
+                        checked={lote.todosMarcados}
+                        onChange={lote.alternarTodos}
+                      />
+                    </label>
+                  </TableHead>
                   {['Nome', 'Empresa / Empreiteira', 'Função / Tipo', 'Atividade', 'Entrada', 'EPI', ''].map((h) => (
                     <TableHead key={h} className="text-white font-semibold text-xs uppercase tracking-wide">{h}</TableHead>
                   ))}
@@ -858,21 +935,34 @@ export function VisitsPage() {
               </TableHeader>
               <TableBody>
                 {visitsLoading ? (
-                  <TableRow><TableCell colSpan={7} className="text-center py-10 text-slate-400">Carregando…</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="text-center py-10 text-slate-400">Carregando…</TableCell></TableRow>
                 ) : activeVisits.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-14 text-slate-400">
+                    <TableCell colSpan={8} className="text-center py-14 text-slate-400">
                       <ClipboardList className="h-8 w-8 mx-auto mb-2 opacity-30" />
                       <p>Nenhuma pessoa registrada no momento</p>
                     </TableCell>
                   </TableRow>
                 ) : (
-                  activeVisits.map((visit) => {
+                  lote.visiveis.map((visit) => {
                     type VisitorWithEmp = Visitor & { empreiteira?: { razao_social: string } }
                     const emp = (visit.visitor as VisitorWithEmp)?.empreiteira?.razao_social
                     const empresa = emp ?? visit.visitor?.company ?? '—'
+                    const marcado = lote.marcados.has(visit.id)
                     return (
-                      <TableRow key={visit.id} className="hover:bg-yellow-50/40 transition-colors">
+                      <TableRow key={visit.id} className={`hover:bg-yellow-50/40 transition-colors ${marcado ? 'bg-yellow-50' : ''}`}>
+                        <TableCell>
+                          <label className="flex h-10 w-10 cursor-pointer items-center justify-center">
+                            <input
+                              type="checkbox"
+                              aria-label={`Selecionar ${visit.visitor?.full_name}`}
+                              className="h-5 w-5"
+                              style={{ accentColor: NAVY }}
+                              checked={marcado}
+                              onChange={() => lote.alternar(visit.id)}
+                            />
+                          </label>
+                        </TableCell>
                         <TableCell>
                           <p className="font-semibold text-slate-800 text-sm">{visit.visitor?.full_name}</p>
                           <p className="text-xs text-slate-400 font-mono">{visit.visitor?.cpf ?? visit.visitor?.rg ?? '—'}</p>
@@ -909,6 +999,14 @@ export function VisitsPage() {
             </Table>
           </div>
         </div>
+
+        {lote.selecionados.length > 0 && (
+          <BatchExit
+            selecionados={lote.selecionados}
+            onLimpar={lote.limpar}
+            onConfirmar={handleBatchExit}
+          />
+        )}
       </div>
 
       {/* Dialog de saída com foto opcional */}
